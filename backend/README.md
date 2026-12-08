@@ -2,6 +2,14 @@
 
 SafeVault stores encrypted notebooks and notes for Google-authenticated users. The Go 1.27.4 API uses Gin, the official MongoDB Go Driver v2, Google OpenID Connect, HS256 JWT access tokens, opaque rotating refresh tokens, and structured slog logging. A React client can implement the browser workflow using the [OpenAPI contract](docs/openapi.yaml) and [cryptographic specification](docs/CRYPTO_SPEC.md).
 
+## Architecture
+
+The backend is a modular monolith: one Go HTTP process wires together configuration, Gin routes and middleware, authentication services, and MongoDB repositories. The request path is ingress → middleware → route handler → validation and authorization → database operation. Middleware provides request IDs, security headers, origin and CSRF enforcement, authentication, rate limits, deadlines, recovery, and structured logs. Handlers return stable API error codes and avoid exposing internal errors or raw request data.
+
+Google OIDC establishes account identity. The callback validates the provider response and consumes a short-lived, browser-bound OAuth transaction. The service then issues a short-lived access JWT and a separate opaque refresh token. Refresh-token hashes and session state live in MongoDB; rotation, reuse detection, and revocation constrain session access. Protected requests check both the token and active session state.
+
+The API enforces user and notebook ownership, payload limits, schema constraints, and optimistic concurrency revisions. It stores notebook metadata and encrypted key envelopes, and treats note ciphertext as opaque data. Encryption and password-based key derivation run in the browser, not in this service. MongoDB indexes and transactions enforce uniqueness, quotas, token rotation, and parent-child notebook/note operations. The detailed flow and collections are documented in [Architecture](docs/ARCHITECTURE.md); endpoint shapes are in the [OpenAPI contract](docs/openapi.yaml).
+
 ## Run locally
 
 Install Go 1.27.4. Use a MongoDB Atlas cluster and a Google OAuth web application client.
@@ -53,18 +61,18 @@ make run
 
 ## Configuration and deployment
 
-| Settings | Purpose |
-| --- | --- |
-| `APP_ENV`, `APP_NAME`, `PORT`, `PUBLIC_API_URL`, `FRONTEND_URL` | Application mode, name, listening port, public API origin, and frontend origin. |
-| `MONGODB_URI`, `MONGODB_DATABASE`, `MONGODB_CONNECT_TIMEOUT_SECONDS`, `MONGODB_OPERATION_TIMEOUT_SECONDS` | Replica-set connection, database, and deadlines. Each request has the operation deadline. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `OAUTH_STATE_TTL_SECONDS` | Web client credentials, exact callback, and browser-bound OAuth flow lifetime. |
-| `JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE`, `CSRF_SECRET` | Two distinct, padded Base64 keys with at least 32 random bytes each, plus JWT issuer and audience. |
-| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_SECONDS`, `SESSION_MAX_AGE_SECONDS` | Defaults and maximums are 300, 900, and 28800 seconds respectively. |
-| `COOKIE_SECURE`, `COOKIE_SAME_SITE`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES` | Host-only cookies, fixed Lax mode, comma-separated origins and trusted IPs/CIDRs. An empty proxy list trusts no forwarding headers. |
-| `MAX_REQUEST_BODY_BYTES`, `MAX_NOTE_CIPHERTEXT_BYTES`, `MAX_NOTEBOOKS_PER_USER`, `MAX_NOTES_PER_NOTEBOOK` | JSON, decoded ciphertext, and storage quotas. |
-| `DEFAULT_PAGE_SIZE`, `MAX_PAGE_SIZE` | Default 20 items, at most 100. |
-| `RATE_LIMIT_REQUESTS_PER_MINUTE`, `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `USER_RATE_LIMIT_REQUESTS_PER_MINUTE` | General IP, authentication IP and authenticated-user limits. |
-| `HTTP_READ_HEADER_TIMEOUT_SECONDS`, `HTTP_READ_TIMEOUT_SECONDS`, `HTTP_WRITE_TIMEOUT_SECONDS`, `HTTP_IDLE_TIMEOUT_SECONDS`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_LEVEL` | Server deadlines, graceful shutdown, and slog verbosity. |
+| Settings                                                                                                                                                            | Purpose                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_ENV`, `APP_NAME`, `PORT`, `PUBLIC_API_URL`, `FRONTEND_URL`                                                                                                     | Application mode, name, listening port, public API origin, and frontend origin.                                                     |
+| `MONGODB_URI`, `MONGODB_DATABASE`, `MONGODB_CONNECT_TIMEOUT_SECONDS`, `MONGODB_OPERATION_TIMEOUT_SECONDS`                                                           | Replica-set connection, database, and deadlines. Each request has the operation deadline.                                           |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `OAUTH_STATE_TTL_SECONDS`                                                                        | Web client credentials, exact callback, and browser-bound OAuth flow lifetime.                                                      |
+| `JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE`, `CSRF_SECRET`                                                                                                           | Two distinct, padded Base64 keys with at least 32 random bytes each, plus JWT issuer and audience.                                  |
+| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_SECONDS`, `SESSION_MAX_AGE_SECONDS`                                                                                  | Defaults and maximums are 300, 900, and 28800 seconds respectively.                                                                 |
+| `COOKIE_SECURE`, `COOKIE_SAME_SITE`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`                                                                                      | Host-only cookies, fixed Lax mode, comma-separated origins and trusted IPs/CIDRs. An empty proxy list trusts no forwarding headers. |
+| `MAX_REQUEST_BODY_BYTES`, `MAX_NOTE_CIPHERTEXT_BYTES`, `MAX_NOTEBOOKS_PER_USER`, `MAX_NOTES_PER_NOTEBOOK`                                                           | JSON, decoded ciphertext, and storage quotas.                                                                                       |
+| `DEFAULT_PAGE_SIZE`, `MAX_PAGE_SIZE`                                                                                                                                | Default 20 items, at most 100.                                                                                                      |
+| `RATE_LIMIT_REQUESTS_PER_MINUTE`, `AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE`, `USER_RATE_LIMIT_REQUESTS_PER_MINUTE`                                                      | General IP, authentication IP and authenticated-user limits.                                                                        |
+| `HTTP_READ_HEADER_TIMEOUT_SECONDS`, `HTTP_READ_TIMEOUT_SECONDS`, `HTTP_WRITE_TIMEOUT_SECONDS`, `HTTP_IDLE_TIMEOUT_SECONDS`, `SHUTDOWN_TIMEOUT_SECONDS`, `LOG_LEVEL` | Server deadlines, graceful shutdown, and slog verbosity.                                                                            |
 
 For container hosting, build the supplied Dockerfile and pass settings through the host’s secret and environment management. Set `APP_ENV=production`, `COOKIE_SECURE=true`, explicit HTTPS origins, and the production Google redirect. Use MongoDB with a replica set or compatible sharded cluster, database-scoped credentials that can create the listed indexes at startup, authenticated network access, and TLS. Terminate HTTPS at the hosting ingress. Configure only actual ingress proxies as trusted, and ensure they overwrite untrusted forwarding headers. Use `/health` for process liveness and `/ready` for MongoDB readiness. Startup also requires Google OIDC discovery. Deploy the frontend on the API origin through a proxy or on a sibling same-site HTTPS domain. Unrelated hosting domains can fail with browser Lax-cookie rules.
 
@@ -87,18 +95,18 @@ Set the production environment variables in Vercel, including the Atlas `MONGODB
 
 All rows except health and readiness begin with `/api/v1`. The [OpenAPI document](docs/openapi.yaml) includes parameters and response schemas.
 
-| Route | Methods |
-| --- | --- |
-| `/health`, `/ready` | GET |
-| `/auth/google`, `/auth/google/callback`, `/auth/csrf`, `/auth/me` | GET |
-| `/auth/refresh`, `/auth/logout`, `/auth/logout-all` | POST |
-| `/sessions` | GET |
-| `/sessions/{sessionId}` | DELETE |
-| `/notebooks` | GET, POST |
-| `/notebooks/{notebookId}` | GET, PATCH, DELETE |
-| `/notebooks/{notebookId}/key` | PUT |
-| `/notebooks/{notebookId}/notes` | GET, POST |
-| `/notebooks/{notebookId}/notes/{noteId}` | GET, PUT, DELETE |
+| Route                                                             | Methods            |
+| ----------------------------------------------------------------- | ------------------ |
+| `/health`, `/ready`                                               | GET                |
+| `/auth/google`, `/auth/google/callback`, `/auth/csrf`, `/auth/me` | GET                |
+| `/auth/refresh`, `/auth/logout`, `/auth/logout-all`               | POST               |
+| `/sessions`                                                       | GET                |
+| `/sessions/{sessionId}`                                           | DELETE             |
+| `/notebooks`                                                      | GET, POST          |
+| `/notebooks/{notebookId}`                                         | GET, PATCH, DELETE |
+| `/notebooks/{notebookId}/key`                                     | PUT                |
+| `/notebooks/{notebookId}/notes`                                   | GET, POST          |
+| `/notebooks/{notebookId}/notes/{noteId}`                          | GET, PUT, DELETE   |
 
 ## Repository and verification
 

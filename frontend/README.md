@@ -2,6 +2,16 @@
 
 SafeVault is a browser-based encrypted notebook for passwords, API credentials, environment files, private notes, and other confidential records. Google identifies the account. A separate password unlocks each notebook locally.
 
+## Architecture
+
+The frontend is a React single-page application built with Vite and JavaScript. React Router separates public pages from the authenticated vault shell and lazy-loads protected features. TanStack Query manages API-backed account, notebook, and ciphertext data in memory; Zustand persists only non-secret display preferences.
+
+The API client validates response schemas, sends the backend's HttpOnly session cookies, attaches CSRF tokens to writes, and coordinates refresh across tabs. Google sign-in is a top-level browser navigation. The backend owns account identity and authorization; the frontend checks authenticated user and resource IDs before using returned data.
+
+Notebook passwords and plaintext keys stay in the browser. A dedicated Web Worker validates key-envelope parameters, derives wrapping keys with Argon2id, and encrypts or decrypts with AES-256-GCM. Authenticated data binds encrypted records to their user, notebook, note, crypto version, and revision. The worker holds only the active notebook key; inactivity, navigation, page hiding, and session loss lock the vault and clear decrypted workspace state on a best-effort basis. Notes are decrypted locally, so searching and sorting note content happen in the browser.
+
+For the API contract, key lifecycle, and worker boundary, see [Architecture](docs/ARCHITECTURE.md), [API integration](docs/API_INTEGRATION.md), and [Cryptography](docs/CRYPTO_SPEC.md).
+
 ## Local development
 
 Install Bun 1.4.5 and Node.js 24 or newer. Bun installs dependencies and invokes scripts. Vite, Vitest, and Playwright can run under the Node runtime supplied by their executable wrappers.
