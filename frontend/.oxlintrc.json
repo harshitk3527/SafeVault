@@ -1,0 +1,13 @@
+{
+  "plugins": ["react", "jsx-a11y", "unicorn", "oxc"],
+  "rules": { "react/react-in-jsx-scope": "off" },
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "ignorePatterns": [
+    "dist",
+    "coverage",
+    "playwright-report",
+    "test-results",
+    ".playwright",
+    ".bun-cache"
+  ]
+}

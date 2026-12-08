@@ -1,0 +1,1456 @@
+openapi: "3.1.0"
+info:
+  title: "SafeVault API"
+  version: "1.0.0"
+  description: "Cookie-authenticated API for client-encrypted notebooks and notes. Vault and authentication responses are not cacheable. Browser writes require a trusted Origin and X-CSRF-Token."
+servers:
+  -
+    url: "http://localhost:8080"
+    description: "Local development"
+paths:
+  "/health":
+    get:
+      operationId: "health"
+      summary: "Check process liveness"
+      tags: ["Health"]
+      security: []
+      responses:
+        "200":
+          description: "Process is serving"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+  "/ready":
+    get:
+      operationId: "ready"
+      summary: "Check MongoDB readiness"
+      tags: ["Health"]
+      security: []
+      responses:
+        "200":
+          description: "MongoDB reachable and supports transactions"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ReadyResponse"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/auth/google":
+    get:
+      operationId: "beginGoogle"
+      summary: "Begin Google sign-in"
+      tags: ["Authentication"]
+      description: "Use top-level browser navigation. Sets a short-lived cookie tied to this OAuth transaction."
+      security: []
+      responses:
+        "302":
+          description: "Redirect to Google authorization"
+          headers:
+            Location:
+              schema:
+                type: "string"
+                format: "uri"
+            Set-Cookie:
+              description: "One or more browser-bound or authentication cookies."
+              schema:
+                type: "string"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/auth/google/callback":
+    get:
+      operationId: "completeGoogle"
+      summary: "Complete Google sign-in"
+      tags: ["Authentication"]
+      description: "Requires the browser-bound OAuth transaction cookie."
+      security: []
+      parameters:
+        -
+          name: "state"
+          in: "query"
+          required: true
+          schema:
+            type: "string"
+        -
+          name: "code"
+          in: "query"
+          schema:
+            type: "string"
+          description: "Google authorization code on successful consent."
+        -
+          name: "error"
+          in: "query"
+          schema:
+            type: "string"
+          description: "Provider error returned instead of an authorization code."
+      responses:
+        "302":
+          description: "Redirect to the configured dashboard with authentication cookies"
+          headers:
+            Location:
+              schema:
+                type: "string"
+                format: "uri"
+            Set-Cookie:
+              description: "One or more browser-bound or authentication cookies."
+              schema:
+                type: "string"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/auth/csrf":
+    get:
+      operationId: "getCsrf"
+      summary: "Retrieve session-bound CSRF token"
+      tags: ["Authentication"]
+      security:
+        -
+          AccessCookie: []
+        -
+          RefreshCookie: []
+      responses:
+        "200":
+          description: "Session token"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/CSRFResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/auth/me":
+    get:
+      operationId: "getMe"
+      summary: "Retrieve the signed-in user"
+      tags: ["Authentication"]
+      security:
+        -
+          AccessCookie: []
+      responses:
+        "200":
+          description: "Authenticated profile and stable internal ID"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/auth/refresh":
+    post:
+      operationId: "refreshSession"
+      summary: "Rotate refresh and access cookies"
+      tags: ["Authentication"]
+      description: "A replay of a consumed token with valid session CSRF revokes the family. Coordinate refresh across tabs."
+      security:
+        -
+          RefreshCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      responses:
+        "204":
+          description: "Credentials rotated"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/auth/logout":
+    post:
+      operationId: "logout"
+      summary: "Revoke this session"
+      tags: ["Authentication"]
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+        -
+          RefreshCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      responses:
+        "204":
+          description: "Current credentials revoked and cookies cleared"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/auth/logout-all":
+    post:
+      operationId: "logoutAll"
+      summary: "Revoke this user's sessions"
+      tags: ["Authentication"]
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+        -
+          RefreshCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      responses:
+        "204":
+          description: "User sessions revoked and cookies cleared"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/sessions":
+    get:
+      operationId: "listSessions"
+      summary: "List sessions"
+      tags: ["Sessions"]
+      security:
+        -
+          AccessCookie: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Limit"
+        -
+          $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: "Paginated sessions"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/SessionPageResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/sessions/{sessionId}":
+    parameters:
+      -
+        $ref: "#/components/parameters/SessionId"
+    delete:
+      operationId: "revokeSession"
+      summary: "Revoke an owned session"
+      tags: ["Sessions"]
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      responses:
+        "204":
+          description: "Session revoked"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/notebooks":
+    get:
+      operationId: "listNotebooks"
+      summary: "List notebook dashboard metadata"
+      tags: ["Notebooks"]
+      security:
+        -
+          AccessCookie: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Limit"
+        -
+          $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: "Paginated notebook metadata"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NotebookPageResponse"
+              example:
+                success: true
+                data:
+                  items: []
+                  nextCursor: null
+                  hasMore: false
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+    post:
+      operationId: "createNotebook"
+      summary: "Create a notebook"
+      tags: ["Notebooks"]
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateNotebook"
+            examples:
+              fixture:
+                summary: "Dummy v1 encrypted payload"
+                value:
+                  cryptoVersion: 1
+                  encryptedNotebookKey: "C9f72Rm1GuCzr9e7kiZ4VbVLRU5WI4Y9GoBFmqG16mRzheng5XrZFjCdxFAqxlNS"
+                  id: "123e4567-e89b-42d3-a456-426614174000"
+                  kdf:
+                    algorithm: "argon2id"
+                    iterations: 3
+                    keyLength: 32
+                    memoryKiB: 131072
+                    parallelism: 1
+                    salt: "AAECAwQFBgcICQoLDA0ODw=="
+                  keyNonce: "EBESExQVFhcYGRob"
+                  name: "Fixture"
+      responses:
+        "201":
+          description: "Encrypted notebook created"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NotebookResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/notebooks/{notebookId}":
+    parameters:
+      -
+        $ref: "#/components/parameters/NotebookId"
+    get:
+      operationId: "getNotebook"
+      summary: "Get notebook metadata and key envelope"
+      tags: ["Notebooks"]
+      security:
+        -
+          AccessCookie: []
+      responses:
+        "200":
+          description: "Notebook with its encrypted key envelope"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NotebookResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+    patch:
+      operationId: "updateNotebook"
+      summary: "Update notebook metadata"
+      tags: ["Notebooks"]
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/PatchNotebook"
+      responses:
+        "200":
+          description: "Updated notebook metadata"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NotebookMetadataResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+    delete:
+      operationId: "deleteNotebook"
+      summary: "Delete notebook and its notes"
+      tags: ["Notebooks"]
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      responses:
+        "204":
+          description: "Notebook and notes deleted"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/notebooks/{notebookId}/key":
+    parameters:
+      -
+        $ref: "#/components/parameters/NotebookId"
+    put:
+      operationId: "replaceNotebookKey"
+      summary: "Replace a notebook key envelope"
+      tags: ["Notebooks"]
+      description: "Encrypt with expectedKeyRevision + 1 as AAD. The operation rewraps the existing key when changing the notebook password."
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ReplaceKey"
+      responses:
+        "200":
+          description: "Envelope replaced"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NotebookResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/notebooks/{notebookId}/notes":
+    parameters:
+      -
+        $ref: "#/components/parameters/NotebookId"
+    get:
+      operationId: "listNotes"
+      summary: "List encrypted notes"
+      tags: ["Notes"]
+      security:
+        -
+          AccessCookie: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Limit"
+        -
+          $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: "Paginated encrypted notes"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NotePageResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+    post:
+      operationId: "createNote"
+      summary: "Create an encrypted note"
+      tags: ["Notes"]
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/CreateNote"
+            examples:
+              fixture:
+                summary: "Dummy v1 encrypted payload"
+                value:
+                  ciphertext: "qRjSGRj0fywgXgSnuWyBi7VrwL7k7w2aCZgYMHOoOnwY45wm84oeOBVoBHI4dgFiCCqMc5A="
+                  cryptoVersion: 1
+                  id: "123e4567-e89b-42d3-a456-426614174001"
+                  nonce: "ICEiIyQlJicoKSor"
+      responses:
+        "201":
+          description: "Encrypted note created at revision 1"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NoteResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+  "/api/v1/notebooks/{notebookId}/notes/{noteId}":
+    parameters:
+      -
+        $ref: "#/components/parameters/NotebookId"
+      -
+        $ref: "#/components/parameters/NoteId"
+    get:
+      operationId: "getNote"
+      summary: "Retrieve an encrypted note"
+      tags: ["Notes"]
+      security:
+        -
+          AccessCookie: []
+      responses:
+        "200":
+          description: "Encrypted note"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NoteResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+    put:
+      operationId: "updateNote"
+      summary: "Replace encrypted note content"
+      tags: ["Notes"]
+      description: "Encrypt with a fresh nonce and expectedRevision + 1 as AAD."
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UpdateNote"
+      responses:
+        "200":
+          description: "Encrypted note updated"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NoteResponse"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+    delete:
+      operationId: "deleteNote"
+      summary: "Delete an encrypted note"
+      tags: ["Notes"]
+      security:
+        -
+          AccessCookie: []
+          CSRF: []
+      parameters:
+        -
+          $ref: "#/components/parameters/Origin"
+        -
+          $ref: "#/components/parameters/ExpectedRevision"
+      responses:
+        "204":
+          description: "Note deleted"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+components:
+  securitySchemes:
+    AccessCookie:
+      type: "apiKey"
+      in: "cookie"
+      name: "safevault_access"
+      description: "HttpOnly, host-only, SameSite=Lax access JWT cookie at /api/v1."
+    RefreshCookie:
+      type: "apiKey"
+      in: "cookie"
+      name: "safevault_refresh"
+      description: "HttpOnly, host-only, SameSite=Lax opaque refresh cookie at /api/v1/auth."
+    CSRF:
+      type: "apiKey"
+      in: "header"
+      name: "X-CSRF-Token"
+      description: "Session-bound token returned by GET /api/v1/auth/csrf."
+  parameters:
+    Origin:
+      name: "Origin"
+      in: "header"
+      required: true
+      schema:
+        type: "string"
+      description: "Allowlisted frontend or public API origin."
+    Limit:
+      name: "limit"
+      in: "query"
+      schema:
+        type: "integer"
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: "Upper and default bounds are configurable."
+    Cursor:
+      name: "cursor"
+      in: "query"
+      schema:
+        type: "string"
+        pattern: "^[A-Za-z0-9_-]{59}$"
+      description: "Opaque nextCursor returned by the same list endpoint."
+    ExpectedRevision:
+      name: "expectedRevision"
+      in: "query"
+      required: true
+      schema:
+        type: "integer"
+        format: "int64"
+        minimum: 1
+        description: "Stored revision. When updating or deleting, submit the currently stored value."
+    NotebookId:
+      name: "notebookId"
+      in: "path"
+      required: true
+      schema:
+        type: "string"
+        format: "uuid"
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    NoteId:
+      name: "noteId"
+      in: "path"
+      required: true
+      schema:
+        type: "string"
+        format: "uuid"
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    SessionId:
+      name: "sessionId"
+      in: "path"
+      required: true
+      schema:
+        type: "string"
+        format: "uuid"
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+  responses:
+    Error400:
+      description: "Invalid request, OAuth state, revision input, or cryptographic structure"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error401:
+      description: "Authentication was missing, invalid, expired, or revoked"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error403:
+      description: "Origin or CSRF verification failed"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error404:
+      description: "The owned resource was not found"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error409:
+      description: "Revision conflict, duplicate ID, or resource limit reached"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            success: false
+            error:
+              code: "REVISION_CONFLICT"
+              message: "Resource revision has changed"
+    Error413:
+      description: "Request or ciphertext size exceeded the configured limit"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error429:
+      description: "Rate limit exceeded"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+      headers:
+        Retry-After:
+          schema:
+            type: "integer"
+            minimum: 1
+          description: "Seconds before another request is allowed."
+    Error500:
+      description: "Internal error"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error503:
+      description: "Dependency unavailable or request deadline exceeded"
+      content:
+        "application/json":
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: false
+        error:
+          type: "object"
+          properties:
+            code:
+              type: "string"
+              enum: ["UNAUTHORIZED","TOKEN_EXPIRED","SESSION_EXPIRED","SESSION_REVOKED","INVALID_REFRESH_TOKEN","REFRESH_TOKEN_REUSE","INVALID_OAUTH_STATE","OAUTH_AUTHENTICATION_FAILED","CSRF_VALIDATION_FAILED","INVALID_REQUEST","VALIDATION_ERROR","NOTEBOOK_NOT_FOUND","NOTE_NOT_FOUND","SESSION_NOT_FOUND","REVISION_CONFLICT","RESOURCE_ALREADY_EXISTS","UNSUPPORTED_CRYPTO_VERSION","INVALID_CRYPTO_PAYLOAD","PAYLOAD_TOO_LARGE","RATE_LIMIT_EXCEEDED","INTERNAL_SERVER_ERROR","SERVICE_UNAVAILABLE"]
+            message:
+              type: "string"
+          required: ["code","message"]
+      required: ["success","error"]
+    User:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          pattern: "^[0-9a-f]{24}$"
+        email:
+          type: "string"
+          format: "email"
+        name:
+          type: "string"
+        picture:
+          type: "string"
+        createdAt:
+          type: "string"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+        lastLoginAt:
+          type: "string"
+          format: "date-time"
+      required: ["id","email","name","picture","createdAt","updatedAt","lastLoginAt"]
+    Session:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        createdAt:
+          type: "string"
+          format: "date-time"
+        lastUsedAt:
+          type: "string"
+          format: "date-time"
+        expiresAt:
+          type: "string"
+          format: "date-time"
+        userAgent:
+          type: "string"
+          maxLength: 256
+      required: ["id","createdAt","lastUsedAt","expiresAt","userAgent"]
+    NotebookMetadata:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        userId:
+          type: "string"
+          pattern: "^[0-9a-f]{24}$"
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        description:
+          type: "string"
+          maxLength: 500
+        icon:
+          type: "string"
+          maxLength: 40
+        color:
+          type: "string"
+          maxLength: 40
+        keyRevision:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Stored revision. When updating or deleting, submit the currently stored value."
+        revision:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Stored revision. When updating or deleting, submit the currently stored value."
+        createdAt:
+          type: "string"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+      required: ["id","userId","name","description","icon","color","keyRevision","revision","createdAt","updatedAt"]
+    Notebook:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        userId:
+          type: "string"
+          pattern: "^[0-9a-f]{24}$"
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        description:
+          type: "string"
+          maxLength: 500
+        icon:
+          type: "string"
+          maxLength: 40
+        color:
+          type: "string"
+          maxLength: 40
+        keyRevision:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Stored revision. When updating or deleting, submit the currently stored value."
+        revision:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Stored revision. When updating or deleting, submit the currently stored value."
+        createdAt:
+          type: "string"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+        encryptedNotebookKey:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 64
+          maxLength: 64
+          description: "Canonical standard Base64 encoding of exactly 48 bytes."
+        keyNonce:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 16
+          maxLength: 16
+          description: "Canonical standard Base64 encoding of exactly 12 bytes."
+        kdf:
+          $ref: "#/components/schemas/KDF"
+        cryptoVersion:
+          type: "integer"
+          const: 1
+      required: ["id","userId","name","description","icon","color","keyRevision","revision","createdAt","updatedAt","encryptedNotebookKey","keyNonce","kdf","cryptoVersion"]
+    Note:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        userId:
+          type: "string"
+          pattern: "^[0-9a-f]{24}$"
+        notebookId:
+          type: "string"
+          format: "uuid"
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        ciphertext:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 24
+          maxLength: 1398104
+          description: "Ciphertext followed by its 16-byte authentication tag. Decoded size is 17 to 1048576 bytes with the default configuration."
+        nonce:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 16
+          maxLength: 16
+          description: "Canonical standard Base64 encoding of exactly 12 bytes."
+        cryptoVersion:
+          type: "integer"
+          const: 1
+        revision:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Stored revision. When updating or deleting, submit the currently stored value."
+        createdAt:
+          type: "string"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+      required: ["id","userId","notebookId","ciphertext","nonce","cryptoVersion","revision","createdAt","updatedAt"]
+    KDF:
+      type: "object"
+      properties:
+        algorithm:
+          type: "string"
+          const: "argon2id"
+        salt:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 24
+          maxLength: 24
+          description: "Canonical standard Base64 encoding of exactly 16 bytes."
+        memoryKiB:
+          type: "integer"
+          minimum: 65536
+          maximum: 262144
+          default: 131072
+        iterations:
+          type: "integer"
+          minimum: 2
+          maximum: 5
+          default: 3
+        parallelism:
+          type: "integer"
+          minimum: 1
+          maximum: 4
+          default: 1
+        keyLength:
+          type: "integer"
+          const: 32
+      required: ["algorithm","salt","memoryKiB","iterations","parallelism","keyLength"]
+      additionalProperties: false
+    CreateNotebook:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        description:
+          type: "string"
+          maxLength: 500
+        icon:
+          type: "string"
+          maxLength: 40
+        color:
+          type: "string"
+          maxLength: 40
+        encryptedNotebookKey:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 64
+          maxLength: 64
+          description: "Canonical standard Base64 encoding of exactly 48 bytes."
+        keyNonce:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 16
+          maxLength: 16
+          description: "Canonical standard Base64 encoding of exactly 12 bytes."
+        kdf:
+          $ref: "#/components/schemas/KDF"
+        cryptoVersion:
+          type: "integer"
+          const: 1
+      required: ["id","name","encryptedNotebookKey","keyNonce","kdf","cryptoVersion"]
+      additionalProperties: false
+    PatchNotebook:
+      type: "object"
+      properties:
+        expectedRevision:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Stored revision. When updating or deleting, submit the currently stored value."
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        description:
+          type: "string"
+          maxLength: 500
+        icon:
+          type: "string"
+          maxLength: 40
+        color:
+          type: "string"
+          maxLength: 40
+      required: ["expectedRevision"]
+      additionalProperties: false
+      minProperties: 2
+    ReplaceKey:
+      type: "object"
+      properties:
+        expectedKeyRevision:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Stored revision. When updating or deleting, submit the currently stored value."
+        encryptedNotebookKey:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 64
+          maxLength: 64
+          description: "Canonical standard Base64 encoding of exactly 48 bytes."
+        keyNonce:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 16
+          maxLength: 16
+          description: "Canonical standard Base64 encoding of exactly 12 bytes."
+        kdf:
+          $ref: "#/components/schemas/KDF"
+        cryptoVersion:
+          type: "integer"
+          const: 1
+      required: ["expectedKeyRevision","encryptedNotebookKey","keyNonce","kdf","cryptoVersion"]
+      additionalProperties: false
+    CreateNote:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        ciphertext:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 24
+          maxLength: 1398104
+          description: "Ciphertext followed by its 16-byte authentication tag. Decoded size is 17 to 1048576 bytes with the default configuration."
+        nonce:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 16
+          maxLength: 16
+          description: "Canonical standard Base64 encoding of exactly 12 bytes."
+        cryptoVersion:
+          type: "integer"
+          const: 1
+      required: ["id","ciphertext","nonce","cryptoVersion"]
+      additionalProperties: false
+    UpdateNote:
+      type: "object"
+      properties:
+        expectedRevision:
+          type: "integer"
+          format: "int64"
+          minimum: 1
+          description: "Stored revision. When updating or deleting, submit the currently stored value."
+        ciphertext:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 24
+          maxLength: 1398104
+          description: "Ciphertext followed by its 16-byte authentication tag. Decoded size is 17 to 1048576 bytes with the default configuration."
+        nonce:
+          type: "string"
+          contentEncoding: "base64"
+          minLength: 16
+          maxLength: 16
+          description: "Canonical standard Base64 encoding of exactly 12 bytes."
+        cryptoVersion:
+          type: "integer"
+          const: 1
+      required: ["expectedRevision","ciphertext","nonce","cryptoVersion"]
+      additionalProperties: false
+    HealthResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          type: "object"
+          properties:
+            status:
+              type: "string"
+              const: "ok"
+          required: ["status"]
+      required: ["success","data"]
+    ReadyResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          type: "object"
+          properties:
+            status:
+              type: "string"
+              const: "ready"
+          required: ["status"]
+      required: ["success","data"]
+    UserResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/User"
+      required: ["success","data"]
+    CSRFResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          type: "object"
+          properties:
+            csrfToken:
+              type: "string"
+              pattern: "^[A-Za-z0-9_-]{43}$"
+          required: ["csrfToken"]
+      required: ["success","data"]
+    NotebookResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/Notebook"
+      required: ["success","data"]
+    NotebookMetadataResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/NotebookMetadata"
+      required: ["success","data"]
+    NotebookPageResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          type: "object"
+          properties:
+            items:
+              type: "array"
+              items:
+                $ref: "#/components/schemas/NotebookMetadata"
+            nextCursor:
+              type: ["string","null"]
+            hasMore:
+              type: "boolean"
+          required: ["items","nextCursor","hasMore"]
+      required: ["success","data"]
+    NoteResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          $ref: "#/components/schemas/Note"
+      required: ["success","data"]
+    NotePageResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          type: "object"
+          properties:
+            items:
+              type: "array"
+              items:
+                $ref: "#/components/schemas/Note"
+            nextCursor:
+              type: ["string","null"]
+            hasMore:
+              type: "boolean"
+          required: ["items","nextCursor","hasMore"]
+      required: ["success","data"]
+    SessionPageResponse:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+          const: true
+        message:
+          type: "string"
+        data:
+          type: "object"
+          properties:
+            items:
+              type: "array"
+              items:
+                $ref: "#/components/schemas/Session"
+            nextCursor:
+              type: ["string","null"]
+            hasMore:
+              type: "boolean"
+          required: ["items","nextCursor","hasMore"]
+      required: ["success","data"]

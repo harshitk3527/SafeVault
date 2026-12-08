@@ -1,0 +1,32 @@
+{
+  "derivedKey": "GXhckXmwM5l3j1k6+eWTCAU937HmY2iqe/tGUB3h4Yc=",
+  "noteAAD": "safevault\nnote\n0123456789abcdef01234567\n123e4567-e89b-42d3-a456-426614174000\n123e4567-e89b-42d3-a456-426614174001\n1\n1",
+  "noteId": "123e4567-e89b-42d3-a456-426614174001",
+  "notePlaintext": "{\"title\":\"Fixture\",\"content\":\"dummy\"}",
+  "noteRequest": {
+    "ciphertext": "qRjSGRj0fywgXgSnuWyBi7VrwL7k7w2aCZgYMHOoOnwY45wm84oeOBVoBHI4dgFiCCqMc5A=",
+    "cryptoVersion": 1,
+    "id": "123e4567-e89b-42d3-a456-426614174001",
+    "nonce": "ICEiIyQlJicoKSor"
+  },
+  "notebookAAD": "safevault\nnotebook-key\n0123456789abcdef01234567\n123e4567-e89b-42d3-a456-426614174000\n1\n1\nargon2id\nAAECAwQFBgcICQoLDA0ODw==\n131072\n3\n1\n32",
+  "notebookId": "123e4567-e89b-42d3-a456-426614174000",
+  "notebookKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "notebookRequest": {
+    "cryptoVersion": 1,
+    "encryptedNotebookKey": "C9f72Rm1GuCzr9e7kiZ4VbVLRU5WI4Y9GoBFmqG16mRzheng5XrZFjCdxFAqxlNS",
+    "id": "123e4567-e89b-42d3-a456-426614174000",
+    "kdf": {
+      "algorithm": "argon2id",
+      "iterations": 3,
+      "keyLength": 32,
+      "memoryKiB": 131072,
+      "parallelism": 1,
+      "salt": "AAECAwQFBgcICQoLDA0ODw=="
+    },
+    "keyNonce": "EBESExQVFhcYGRob",
+    "name": "Fixture"
+  },
+  "password": "safevault fixture password",
+  "userId": "0123456789abcdef01234567"
+}

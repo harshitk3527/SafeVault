@@ -1,0 +1,13 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  "ignorePatterns": [
+    "bun.lock",
+    "dist",
+    "coverage",
+    "playwright-report",
+    "test-results",
+    ".playwright",
+    "src/features/generator/words.txt"
+  ]
+}
